@@ -17,6 +17,16 @@ pub struct Remote {
     pub keyboard: Status,
     google_slides: bool,
     minutes: u64,
+    /// How far along the talk was at the last look.
+    stage: Stage,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
+enum Stage {
+    #[default]
+    Fine,
+    AlmostOver,
+    Over,
 }
 
 impl Remote {
@@ -38,6 +48,7 @@ impl Remote {
             }
             "reset" => {
                 self.timer.reset(now);
+                self.stage = self.stage(now);
                 return None;
             }
             "program" => {
@@ -46,6 +57,7 @@ impl Remote {
             }
             "length" => {
                 self.minutes = choice?.parse().ok().filter(|m| MINUTES.contains(m))?;
+                self.stage = self.stage(now);
                 return None;
             }
             _ => return None,
@@ -62,6 +74,23 @@ impl Remote {
         Some(shortcut)
     }
 
+    fn stage(&self, now: Instant) -> Stage {
+        let total = self.minutes * 60;
+        let elapsed = self.timer.elapsed(now).as_secs();
+        match elapsed {
+            _ if total == 0 || elapsed * 5 < total * 4 => Stage::Fine,
+            _ if elapsed < total => Stage::AlmostOver,
+            _ => Stage::Over,
+        }
+    }
+
+    /// True once when time is running low, and once when it's up.
+    pub fn time_alert(&mut self, now: Instant) -> bool {
+        let before = self.stage;
+        self.stage = self.stage(now);
+        self.stage > before
+    }
+
     pub fn view(&self, now: Instant) -> Value {
         let mut rows = Vec::new();
         match &self.keyboard {
@@ -71,14 +100,15 @@ impl Remote {
             }
             Status::Failed(why) => rows.push(text(why, "danger")),
         }
-        rows.push(grid(2, &[button("previous", "Previous", ""), button("next", "Next", "primary")]));
+        rows.extend(self.times(now));
+        rows.push(big_button("next", "Next", "primary", "extra_large", "click"));
+        rows.push(big_button("previous", "Previous", "default", "large", "double"));
         rows.push(grid(3, &[
             button("start", "Start", ""),
             button("black", "Black", ""),
             button("end", "End", ""),
         ]));
         rows.push(json!({"type": "divider"}));
-        rows.extend(self.times(now));
         let toggle = if self.timer.running() { "Pause timer" } else { "Start timer" };
         rows.push(grid(2, &[button("timer", toggle, ""), button("reset", "Reset", "")]));
         let lengths = MINUTES.map(|m| {
@@ -104,12 +134,10 @@ impl Remote {
         }
         let total = self.minutes * 60;
         let used = elapsed as f64 / total as f64;
-        let tone = if used >= 1.0 {
-            "danger"
-        } else if used >= 0.8 {
-            "warning"
-        } else {
-            "primary"
+        let tone = match self.stage(now) {
+            Stage::Fine => "primary",
+            Stage::AlmostOver => "warning",
+            Stage::Over => "danger",
         };
         let left = if elapsed > total {
             metric("Over by", clock(elapsed - total), tone)
@@ -141,7 +169,13 @@ fn grid(columns: u32, children: &[Value]) -> Value {
 }
 
 fn metric(label: &str, value: String, tone: &str) -> Value {
-    json!({"type": "metric", "label": label, "value": value, "tone": tone})
+    json!({"type": "metric", "label": label, "value": value, "tone": tone, "size": "extra_large"})
+}
+
+/// A button to press without looking. Its id is also its icon.
+fn big_button(id: &str, label: &str, tone: &str, size: &str, haptic: &str) -> Value {
+    json!({"type": "button", "id": id, "icon": id, "label": label, "tone": tone, "size": size,
+        "haptic": haptic})
 }
 
 fn button(id: &str, label: &str, tone: &str) -> Value {
@@ -200,6 +234,16 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_buzzes_once_when_time_is_low_and_once_when_it_is_up() {
+        let start = Instant::now();
+        let mut remote = Remote::default();
+        choose(&mut remote, "length", "5");
+        press(&mut remote, "timer", start);
+        let mut alerts = (0..400).filter(|s| remote.time_alert(start + Duration::from_secs(*s)));
+        assert_eq!((alerts.next(), alerts.next(), alerts.next()), (Some(240), Some(300), None));
+    }
+
+    #[test]
     fn a_time_limit_shows_what_is_left() {
         let start = Instant::now();
         let mut remote = Remote::default();
@@ -208,9 +252,9 @@ mod tests {
         choose(&mut remote, "length", "5");
         press(&mut remote, "timer", start);
         let shown = |seconds| remote.view(start + Duration::from_secs(seconds)).to_string();
-        assert!(shown(60).contains(r#""label":"Left","tone":"primary","type":"metric","value":"4:00""#));
-        assert!(shown(270).contains(r#""label":"Left","tone":"warning","type":"metric","value":"0:30""#));
-        assert!(shown(330).contains(r#""label":"Over by","tone":"danger","type":"metric","value":"0:30""#));
+        assert!(shown(60).contains(r#""label":"Left","size":"extra_large","tone":"primary","type":"metric","value":"4:00""#));
+        assert!(shown(270).contains(r#""label":"Left","size":"extra_large","tone":"warning","type":"metric","value":"0:30""#));
+        assert!(shown(330).contains(r#""label":"Over by","size":"extra_large","tone":"danger","type":"metric","value":"0:30""#));
         assert_eq!(clock(3_725), "1:02:05");
     }
 }

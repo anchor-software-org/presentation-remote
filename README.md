@@ -7,6 +7,8 @@ slide clicker, with a talk timer.
 - **Start** begins the slideshow and the timer. **End** stops both.
 - **Black** blanks the screen, and brings the slide back when you press it again.
 - **Talk length** shows how much time is left, and changes color when you're running out.
+- **Vibration** lets you use it without looking: one click for Next, two for Previous, and a buzz when
+  time is running low and when it's up.
 
 Click your slides on the PC first: the buttons press keys in whichever window is in use there.
 

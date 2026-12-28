@@ -49,7 +49,11 @@ fn main() {
                 }
             }
             Ok(Event::Keyboard(status)) => remote.keyboard = status,
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if remote.time_alert(Instant::now()) {
+                    println!("{}", json!({"type": "haptic", "effect": "heavy"}));
+                }
+            }
             Ok(Event::Closed) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }

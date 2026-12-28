@@ -1,7 +1,7 @@
 {
   "id": "presentation-remote",
   "name": "Presentation Remote",
-  "version": 1,
+  "version": 2,
   "description": "Change slides and keep time from your phone.",
   "authors": ["Anchor"],
   "license": "GPL-3.0-only",
